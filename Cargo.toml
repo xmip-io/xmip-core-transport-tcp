@@ -3,7 +3,7 @@ name = "xmip-core-transport-tcp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-transport-tcp"
+repository = "https://github.com/xmip-io/xmip-core-transport-tcp"
 description = "TCP transport: one connection is one Stream. A xmip-core-transport technology."
 publish.workspace = true
 

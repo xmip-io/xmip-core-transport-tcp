@@ -1,7 +1,7 @@
 # xmip-core-transport-tcp
 
 TCP transport: one connection is one Stream. A technology of
-[xmip-core-transport](https://github.com/IlleNilsson/xmip-core-transport), which
+[xmip-core-transport](https://github.com/xmip-io/xmip-core-transport), which
 owns the direction-neutral `Transport` trait this crate implements (ADR-0010).
 
 Lifted out of the capability crate on 2026-09-07, where it had lived as
@@ -71,4 +71,4 @@ nothing the transport capability does not.
 ## Verification
 
 The included workflow is manual-only and calls the versioned shared workflow at
-`IlleNilsson/.github@v1`.
+`xmip-io/.github@v1`.
