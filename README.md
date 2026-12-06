@@ -1,38 +1,8 @@
 # xmip-core-transport-tcp
 
-TCP transport: one connection is one Stream. A technology of
-[xmip-core-transport](https://github.com/xmip-io/xmip-core-transport), which
-owns the direction-neutral `Transport` trait this crate implements (ADR-0010).
+TCP transport: the Transmission Control Protocol, one connection one Stream, closed to end it. A Receive Location listens and takes each connection's bytes as one Stream; a Send Location connects, writes the Message and closes. A technology of [xmip-core-transport](https://github.com/xmip-io/xmip-core-transport).
 
-Lifted out of the capability crate on 2026-09-07, where it had lived as
-`src/tcp` since 2026-08-27 waiting for this repository. The capability keeps
-the trait, the error vocabulary and the shared wire helpers; nothing in it names
-a protocol.
-
-A Receive Location keeps its listener, bound as its transport is opened (`Configured::listening`; on its first receive until 2026-11-16) (`transport::kept::Kept`): a peer that connects between two receives is queued and taken by the next, where until 2026-09-27 each receive bound a listener of its own and a peer between receives was refused.
-
-A send writes the Message to its connection as it is read from the Ledger, a
-piece at a time, never whole in memory (`Sending::Streamed`, 2026-10-19).
-
-## TLS
-
-A Receive Location whose settings say `tls = true` terminates TLS on every
-connection, with the guard the node hands every transport it builds
-(`transport::Guard`): the node's `[provision.receive]` certificate, and the
-client's verified against the anchors given there. The handshake finishes
-before a byte of content is read, and what it proved — the client
-certificate's subject, issuer and fingerprint, and that it verified them —
-is written on the arrival under `context::property`'s `tls.peer.*` names,
-for the identity gates to claim and record as `mutual-tls`. A client the
-handshake refuses is that client's failure alone, and the Location takes the
-next. A Location asking for TLS on a node with no `receive` certificate is
-refused as it is built, and a build without the `tls` feature refuses
-`tls = true` in words (ADR-0033, amendment 2026-10-19). The handshake is
-read under the guard's own bound, the node's `[tuning] receive_handshake`,
-and the Location's `timeout` is put back for the content, so a client
-slower than the Location's wait between its handshake messages is answered
-and one whose content stalls is still let go after that wait (ADR-0033,
-amendment 2026-10-20). Sending over TLS is not built.
+A Receive Location keeps the listener its open binds (`Configured::listening`, `transport::kept::Kept`), so a sender that connects between two receives waits in its backlog for the next. An arrival's origin is its peer, `tcp://<peer>`, which ADR-0019 clause 8 calls an inferred identity rather than an absent one. A send writes the Message to its connection as it is read from the Ledger, a piece at a time, never whole in memory (`Sending::Streamed`).
 
 ## Acknowledgement
 
@@ -49,24 +19,27 @@ A connection ends as TCP ends it, closed by both sides. Since the close
 frames the Stream, its sender closes first and keeps the connection waiting
 to close, its port held two minutes on Windows and one on Linux: one
 connection a Message, never kept. A sender of many Messages to one far end
-uses a technology whose protocol carries many on one kept connection — HTTP,
-MLLP, syslog over TCP, WebSocket (ADR-0018, amendment 2026-10-21).
+uses a technology whose protocol carries many on one kept connection — the Hypertext Transfer Protocol (HTTP),
+the Minimal Lower Layer Protocol (MLLP), syslog over TCP, WebSocket (ADR-0018,
+amendment 2026-10-21).
+
+## Security
+
+- **The wire.** On receive, Xmip's mutual TLS (Transport Layer Security) where the Location says `tls = true`, else the clear. TLS is terminated on every connection with the guard the node hands every transport it builds (`transport::Guard`): the node's `[provision.receive]` certificate, and the client's verified against the anchors given there (ADR-0033, amendment 2026-10-19). This is the one transport that keeps the node's guard. On send, the clear: a Send Location takes no `tls`.
+  - The handshake finishes before a byte of content is read, under the guard's own bound, the node's `[tuning] receive_handshake`; the Location's `timeout` is put back for the content, so a client slow between its handshake messages is answered, and one whose content stalls is let go after that wait (ADR-0033, amendment 2026-10-20).
+  - What the handshake proved, the client certificate's subject, issuer and fingerprint and that they verified, is written on the arrival under `context::property`'s `tls.peer.*` names, for the identity gates to claim and record as `mutual-tls`.
+  - A client the handshake refuses is that client's failure alone, and the Location takes the next. A Location asking for TLS on a node with no `receive` certificate is refused as it is built, and a build without the crate's `tls` feature refuses `tls = true` in words; the service links tcp with it (`transport-tcp` in the root `Cargo.toml`).
+- **What it presents.** Nothing, either way: the crate declares no frame (`Configured::FRAMES`), and a TCP Location naming a `secret` is refused as its node starts.
+- **Not spoken yet** (open problem 278): TLS on send. In the assembled service a Receive Location in the clear meets open problem 196: no authenticator verifies a peer's address, so a sender that TLS did not prove is refused at the gates.
 
 ## The declaration
 
-What a Location of this technology is configured with is two `const`s in its
-`declaration` module, `src/declaration.rs`, beside the code, which
-`Configured` reads (ADR-0064, amendment 2026-11-26):
-`declaration::SETTINGS`, `timeout` and `tls`, and `SCHEMES`, `tcp`. Built
-with its `declaration` feature alone (`--no-default-features --features
-declaration`), the crate is those and nothing more: its code and every crate
-the code is built on are behind the default feature, and `tls`, which is
-code, turns the default on with it. So the library the surfaces load carries
-it without the code, through the gathering crate xmip-core-declaration (open
-problem 48), and the language server and the desktop suggest and check a TCP
-Location's settings though no node in their process loaded the technology.
-`test/Declaration.Test.ps1` in the estate holds that the declaration builds
-nothing the transport capability does not.
+`src/declaration.rs` declares `timeout` and `tls` and the scheme `tcp`, which `Configured` reads; the crate builds with its `declaration` feature alone, as the capability's guide says: [The declaration](https://github.com/xmip-io/xmip-core-transport/blob/main/doc/adding-a-transport.md#the-declaration). Its `tls` feature, being code, turns the default on.
+
+| setting | side | default | what it sets |
+| --- | --- | --- | --- |
+| `timeout` | both | optional | the wait for a connection, and on one that stalls |
+| `tls` | receive | `false` | whether a receive terminates TLS with the node's certificate |
 
 ## Verification
 
