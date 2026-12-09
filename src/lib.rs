@@ -61,7 +61,7 @@ pub const NO_RECEIVE_CERTIFICATE: &str = "the Location terminates TLS (tls = tru
      has no receive certificate to present: give it [provision.receive]";
 
 #[cfg(feature = "default")]
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct TcpTransport {
     bind: String,
     accept_timeout: Option<Duration>,
@@ -350,11 +350,11 @@ mod tests {
             feature = "tls" => {
                 let asked = asked.expect("read");
                 assert!(asked.tls);
-                let failure = asked.guarded_by(None).err().expect("no certificate");
+                let failure = asked.guarded_by(None).expect_err("no certificate");
                 assert_eq!(failure.message, NO_RECEIVE_CERTIFICATE);
             }
             _ => {
-                assert_eq!(asked.err().expect("no tls").message, NO_TLS);
+                assert_eq!(asked.expect_err("no tls").message, NO_TLS);
             }
         }
     }
@@ -402,9 +402,23 @@ mod tests {
         let Ok(mut stream) = tls::client_with("localhost", tcp, std::sync::Arc::new(client)) else {
             return;
         };
+        // A stranger finishes its own handshake before the server refuses it,
+        // so what it says after may fail; what the test reads is the server's.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a refused stranger's write fails"
+        )]
         let _ = stream.write_all(payload);
         stream.conn.send_close_notify();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a refused stranger's flush fails"
+        )]
         let _ = stream.flush();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the server lets go without a close_notify, so the read ends in an error"
+        )]
         let _ = stream.read_to_end(&mut Vec::new());
     }
 
@@ -491,6 +505,10 @@ mod tests {
             stream.write_all(b"ord").expect("a first piece");
             stream.flush().expect("flushed");
             // Then it stops sending content until the node lets it go.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "dropping `done` is the signal, so the wait ends in its error"
+            )]
             let _ = finished.recv();
         });
 
