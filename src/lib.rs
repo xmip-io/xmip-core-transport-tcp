@@ -274,12 +274,12 @@ impl Loopback for TcpTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xcore::settings::{Applies, Given};
+    use xcore::settings::{Applies, Given, given};
 
     #[test]
     fn tcp_declares_its_settings_and_reads_through_them() {
-        assert_eq!(TcpTransport::SETTINGS.problems(), Vec::<String>::new());
-        let given = [("timeout".to_string(), Given::Text("250ms".to_string()))];
+        TcpTransport::SETTINGS.assert_sound();
+        let given = [given("timeout", "250ms")];
         let transport =
             TcpTransport::open("127.0.0.1:0", Applies::Receive, &given).expect("configured");
         assert_eq!(transport.accept_timeout, Some(Duration::from_millis(250)));
