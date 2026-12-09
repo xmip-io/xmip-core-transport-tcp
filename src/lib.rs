@@ -29,14 +29,12 @@
 pub mod declaration;
 
 #[cfg(feature = "default")]
-use std::io::Write;
-#[cfg(feature = "default")]
 use std::net::TcpListener;
 #[cfg(feature = "default")]
 use std::time::Duration;
 
 #[cfg(feature = "default")]
-use transport::error::{Result, classify};
+use transport::error::Result;
 #[cfg(feature = "default")]
 use transport::listening::{Accepting, Listening};
 #[cfg(feature = "default")]
@@ -129,11 +127,11 @@ impl TcpTransport {
         if self.tls {
             return self.guarded(stream).map(|(guarded, observed)| {
                 Arrived::new(origin, guarded, acknowledgement)
-                    .from_peer(peer)
+                    .observing_peer(peer)
                     .observing_all(observed)
             });
         }
-        Ok(Arrived::new(origin, stream, acknowledgement).from_peer(peer))
+        Ok(Arrived::new(origin, stream, acknowledgement).observing_peer(peer))
     }
 
     /// `stream` answered in TLS by the guard the node handed it: the
@@ -193,11 +191,8 @@ impl Transport for TcpTransport {
         let mut stream = socket::connect_tcp(target, self.accept_timeout)?;
 
         // Written as it is read from the Ledger, never whole here.
-        outgoing.write_to(&mut stream)?;
-
-        stream
-            .flush()
-            .map_err(|e| classify("flushing to the peer", &e))
+        outgoing.deliver_to(&mut stream)?;
+        Ok(())
     }
 }
 
@@ -274,6 +269,7 @@ impl Loopback for TcpTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
     use xcore::settings::{Applies, Given};
 
     #[test]
@@ -283,7 +279,7 @@ mod tests {
         let transport =
             TcpTransport::open("127.0.0.1:0", Applies::Receive, &given).expect("configured");
         assert_eq!(transport.accept_timeout, Some(Duration::from_millis(250)));
-        assert!(TcpTransport::open("127.0.0.1:0", Applies::Send, &[]).is_ok());
+        assert_matches!(TcpTransport::open("127.0.0.1:0", Applies::Send, &[]), Ok(_));
     }
 
     #[test]
@@ -342,7 +338,7 @@ mod tests {
     fn tls_is_a_receive_setting_off_unless_said() {
         let given = [("tls".to_string(), Given::Boolean(true))];
         let refused = TcpTransport::open("127.0.0.1:0", Applies::Send, &given);
-        assert!(refused.is_err(), "a Send Location takes no tls");
+        assert_matches!(refused, Err(_), "a Send Location takes no tls");
         let plain = TcpTransport::open("127.0.0.1:0", Applies::Receive, &[]).expect("plain");
         assert!(!plain.tls);
         let asked = TcpTransport::open("127.0.0.1:0", Applies::Receive, &given);
@@ -397,7 +393,7 @@ mod tests {
     /// Stream, and reads to the server's close.
     #[cfg(feature = "tls")]
     fn send_guarded(address: &str, client: tls::ClientConfig, payload: &'static [u8]) {
-        use std::io::Read;
+        use std::io::{Read, Write};
         let tcp = std::net::TcpStream::connect(address).expect("connect");
         let Ok(mut stream) = tls::client_with("localhost", tcp, std::sync::Arc::new(client)) else {
             return;
@@ -465,8 +461,7 @@ mod tests {
             .identity("party-y.example")
             .client()
             .expect("a client");
-        let to = address.clone();
-        let sender = std::thread::spawn(move || send_guarded(&to, stranger, b"order"));
+        let sender = std::thread::spawn(move || send_guarded(&address, stranger, b"order"));
         let refused = receiver.accept_one(&listener).expect_err("a stranger");
         sender.join().expect("the sender");
         assert!(refused.retryable, "the next client is taken: {refused:?}");
@@ -484,7 +479,7 @@ mod tests {
     #[cfg(feature = "tls")]
     #[test]
     fn the_handshake_is_read_under_its_own_bound_and_the_content_under_the_wait() {
-        use std::io::Read;
+        use std::io::{Read, Write};
         use std::sync::Arc;
         use std::time::Instant;
 
@@ -523,7 +518,7 @@ mod tests {
         sender.join().expect("the sender");
 
         assert_eq!(&first, b"ord");
-        std::assert_matches!(
+        assert_matches!(
             stalled.kind(),
             std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut,
             "{stalled:?}"
